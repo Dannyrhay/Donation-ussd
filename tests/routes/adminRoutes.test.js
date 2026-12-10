@@ -5,22 +5,22 @@ const request = require('supertest');
 const express = require('express');
 
 const mockSubFindById = jest.fn();
-const mockDonationFind = jest.fn();
-const mockDonationCountDocuments = jest.fn();
-const mockDonorFind = jest.fn();
-const mockDonorCountDocuments = jest.fn();
+const mockDonationList = jest.fn();
+const mockDonationCount = jest.fn();
+const mockDonorList = jest.fn();
+const mockDonorCount = jest.fn();
 
 jest.mock('../../src/models', () => ({
   Subscription: {
     findById: mockSubFindById
   },
   Donation: {
-    find: mockDonationFind,
-    countDocuments: mockDonationCountDocuments
+    list: mockDonationList,
+    count: mockDonationCount
   },
   Donor: {
-    find: mockDonorFind,
-    countDocuments: mockDonorCountDocuments
+    list: mockDonorList,
+    count: mockDonorCount
   }
 }));
 
@@ -58,9 +58,9 @@ describe('Admin Routes regression tests', () => {
     else process.env.ADMIN_API_KEY = savedKey;
   });
 
-  test('GET /subscriptions/:id returns 400 for invalid ObjectId (regression: ReferenceError)', async () => {
+  test('GET /subscriptions/:id returns 400 for invalid ID', async () => {
     const res = await request(app)
-      .get('/api/admin/subscriptions/not-an-object-id')
+      .get('/api/admin/subscriptions/bad$id')
       .set('x-admin-key', 'test-admin-key');
 
     expect(res.status).toBe(400);
@@ -68,14 +68,10 @@ describe('Admin Routes regression tests', () => {
     expect(mockSubFindById).not.toHaveBeenCalled();
   });
 
-  test('GET /subscriptions/:id returns 200 for valid ObjectId', async () => {
+  test('GET /subscriptions/:id returns 200 for valid ID', async () => {
     const validId = '507f1f77bcf86cd799439011';
-    mockSubFindById.mockReturnValue({
-      populate: jest.fn().mockResolvedValue({ _id: validId, status: 'active' })
-    });
-    mockDonationFind.mockReturnValue({
-      sort: jest.fn().mockReturnValue({ limit: jest.fn().mockResolvedValue([]) })
-    });
+    mockSubFindById.mockResolvedValue({ id: validId, status: 'active' });
+    mockDonationList.mockResolvedValue([]);
 
     const res = await request(app)
       .get(`/api/admin/subscriptions/${validId}`)
@@ -83,12 +79,12 @@ describe('Admin Routes regression tests', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(res.body.subscription._id).toBe(validId);
+    expect(res.body.subscription.id).toBe(validId);
   });
 
-  test('POST /subscriptions/:id/cancel returns 400 for invalid ObjectId', async () => {
+  test('POST /subscriptions/:id/cancel returns 400 for invalid ID', async () => {
     const res = await request(app)
-      .post('/api/admin/subscriptions/bad-id/cancel')
+      .post('/api/admin/subscriptions/bad$id/cancel')
       .set('x-admin-key', 'test-admin-key')
       .send({ reason: 'test' });
 
@@ -98,7 +94,7 @@ describe('Admin Routes regression tests', () => {
 
   test('GET /donations rejects invalid subscriptionId with 400', async () => {
     const res = await request(app)
-      .get('/api/admin/donations?subscriptionId=not-valid')
+      .get('/api/admin/donations?subscriptionId=bad$id')
       .set('x-admin-key', 'test-admin-key');
 
     expect(res.status).toBe(400);
@@ -106,17 +102,14 @@ describe('Admin Routes regression tests', () => {
   });
 
   test('GET /donors ignores disallowed sortBy and falls back to totalDonated', async () => {
-    const mockLimit = jest.fn().mockResolvedValue([]);
-    const mockSkip = jest.fn().mockReturnValue({ limit: mockLimit });
-    const mockSort = jest.fn().mockReturnValue({ skip: mockSkip });
-    mockDonorFind.mockReturnValue({ sort: mockSort });
-    mockDonorCountDocuments.mockResolvedValue(0);
+    mockDonorList.mockResolvedValue([]);
+    mockDonorCount.mockResolvedValue(0);
 
     const res = await request(app)
       .get('/api/admin/donors?sortBy=__proto__')
       .set('x-admin-key', 'test-admin-key');
 
     expect(res.status).toBe(200);
-    expect(mockSort).toHaveBeenCalledWith({ totalDonated: -1 });
+    expect(mockDonorList).toHaveBeenCalledWith({ skip: 0, limit: 100, sortBy: 'totalDonated' });
   });
 });
