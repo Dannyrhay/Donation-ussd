@@ -23,4 +23,27 @@ describe('Subscription model', () => {
       Subscription.find.mockRestore();
     });
   });
+
+  describe('schema and resume()', () => {
+    it('includes maxPayments in schema', () => {
+      expect(Subscription.schema.path('maxPayments')).toBeDefined();
+    });
+
+    it('sets nextPaymentDate on resume() when previously undefined', async () => {
+      const sub = new Subscription({
+        donor: '507f1f77bcf86cd799439011',
+        phoneNumber: '233244000000',
+        amount: 10,
+        channel: 'mtn-gh',
+        frequency: 'monthly',
+        status: 'paused'
+      });
+      sub.save = jest.fn().mockResolvedValue(sub);
+
+      await sub.resume();
+
+      expect(sub.status).toBe('active');
+      expect(sub.nextPaymentDate).toBeInstanceOf(Date);
+    });
+  });
 });

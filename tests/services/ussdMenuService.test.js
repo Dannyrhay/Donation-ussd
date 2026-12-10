@@ -235,11 +235,87 @@ describe('USSD one-time payment — customer name sent to Hubtel', () => {
     expect(res).not.toHaveProperty('CustomerName');
   });
 
-  test('sends the real name when the donor has one', async () => {
+  test('sends the real name when the donor has one and looks up formatted phone', async () => {
     donationService.getDonor.mockResolvedValueOnce({ name: 'Ama Mensah' });
 
     const res = await confirmOneTime('name-known', '0244000003');
 
+    expect(donationService.getDonor).toHaveBeenCalledWith('233244000003');
     expect(res.CustomerName).toBe('Ama Mensah');
+  });
+});
+
+describe('USSD input validation & session guards', () => {
+  test('returns Release error when SessionId is missing', async () => {
+    const res = await processRequest({ Type: 'Initiation', Message: '', Mobile: '0244000000', Sequence: 1 });
+    expect(res.Type).toBe(ResponseType.RELEASE);
+    expect(res.ClientState).toBe('error');
+  });
+
+  test('rejects trailing non-digits like "1abc" in amount selection', async () => {
+    await processRequest({ SessionId: 'strict-int', Type: 'Initiation', Message: '', Mobile: '0244000000', Sequence: 1 });
+    const res = await processRequest({ SessionId: 'strict-int', Type: 'Response', Message: '1abc', Mobile: '0244000000' });
+    expect(res.Type).toBe(ResponseType.RESPONSE);
+    expect(res.ClientState).toBe('amount_selection');
+    clearSession('strict-int');
+  });
+
+  test('rejects "10abc" and >2 decimal places in custom amount', async () => {
+    await processRequest({ SessionId: 'strict-dec', Type: 'Initiation', Message: '', Mobile: '0244000000', Sequence: 1 });
+    await processRequest({ SessionId: 'strict-dec', Type: 'Response', Message: '4', Mobile: '0244000000' });
+
+    const res1 = await processRequest({ SessionId: 'strict-dec', Type: 'Response', Message: '10abc', Mobile: '0244000000' });
+    expect(res1.ClientState).toBe('custom_amount');
+
+    const res2 = await processRequest({ SessionId: 'strict-dec', Type: 'Response', Message: '10.123', Mobile: '0244000000' });
+    expect(res2.ClientState).toBe('custom_amount');
+    clearSession('strict-dec');
+  });
+});
+
+describe('USSD AddToCart pending donation creation', () => {
+  test('creates a pending one-time Donation record matching ClientState before returning AddToCart', async () => {
+    await processRequest({ SessionId: 'addtocart-1', Type: 'Initiation', Message: '', Mobile: '0244000005', Sequence: 1 });
+    await processRequest({ SessionId: 'addtocart-1', Type: 'Response', Message: '1', Mobile: '0244000005' });
+    await processRequest({ SessionId: 'addtocart-1', Type: 'Response', Message: '4', Mobile: '0244000005' });
+
+    const res = await processRequest({
+      SessionId: 'addtocart-1',
+      Type: 'Response',
+      Message: '1',
+      Mobile: '0244000005',
+      Operator: 'mtn'
+    });
+
+    expect(res.Type).toBe(ResponseType.ADDTOCART);
+    expect(donationService.createDonation).toHaveBeenCalledWith(expect.objectContaining({
+      phoneNumber: '233244000005',
+      amount: 5,
+      channel: 'mtn-gh',
+      frequency: 'once',
+      sessionId: 'addtocart-1',
+      reference: res.ClientState
+    }));
+    clearSession('addtocart-1');
+  });
+
+  test('still returns AddToCart even if createDonation rejects (never stalls USSD)', async () => {
+    donationService.createDonation.mockRejectedValueOnce(new Error('DB timeout'));
+
+    await processRequest({ SessionId: 'addtocart-2', Type: 'Initiation', Message: '', Mobile: '0244000006', Sequence: 1 });
+    await processRequest({ SessionId: 'addtocart-2', Type: 'Response', Message: '1', Mobile: '0244000006' });
+    await processRequest({ SessionId: 'addtocart-2', Type: 'Response', Message: '4', Mobile: '0244000006' });
+
+    const res = await processRequest({
+      SessionId: 'addtocart-2',
+      Type: 'Response',
+      Message: '1',
+      Mobile: '0244000006',
+      Operator: 'telecel'
+    });
+
+    expect(res.Type).toBe(ResponseType.ADDTOCART);
+    expect(res.Item.Price).toBe(5);
+    clearSession('addtocart-2');
   });
 });

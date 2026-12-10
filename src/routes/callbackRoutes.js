@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { isValidObjectId } = require('mongoose');
 const paymentService = require('../services/paymentService');
 const donationService = require('../services/donationService');
 const recurringInvoiceService = require('../services/recurringInvoiceService');
@@ -114,6 +115,7 @@ router.post('/recurring', callbackAuth, validateBody(recurringCallbackSchema), a
             subscription: subscription._id,
             reference,
             status: 'Success',
+            completedAt: new Date(),
             description: `Recurring ${subscription.frequency} donation`,
             source: 'hubtel_recurring',
             hubtelTransactionId: result.transactionId
@@ -220,8 +222,8 @@ router.get('/payments', adminAuth, async (req, res) => {
     const { limit } = parsePagination(req.query);
 
     const payments = await paymentService.getAllPayments({
-      status,
-      phoneNumber: phone,
+      status: typeof status === 'string' ? status : undefined,
+      phoneNumber: typeof phone === 'string' ? phone : undefined,
       limit
     });
 
@@ -339,6 +341,13 @@ router.get('/subscriptions', adminAuth, async (req, res) => {
  */
 router.post('/subscriptions/:id/cancel', adminAuth, async (req, res) => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid subscription ID'
+      });
+    }
+
     const { reason } = req.body;
     const result = await donationService.cancelSubscription(
       req.params.id,

@@ -17,7 +17,8 @@ async function createDonation(data) {
     channel,
     frequency,
     sessionId,
-    description
+    description,
+    reference: providedReference
   } = data;
 
   try {
@@ -27,8 +28,8 @@ async function createDonation(data) {
       channel.split('-')[0] // Extract network from channel (e.g., 'mtn' from 'mtn-gh')
     );
 
-    // Generate unique reference
-    const reference = `DON-${Date.now()}-${uuidv4().substring(0, 8)}`;
+    // Generate unique reference (or use caller-provided reference)
+    const reference = providedReference || `DON-${Date.now()}-${uuidv4().substring(0, 8)}`;
 
     // Create donation record
     const donation = await Donation.create({
@@ -261,7 +262,7 @@ async function getStats() {
     ]);
 
     const donorCount = await Donor.countDocuments();
-    const totalDonations = await Donation.countDocuments({ status: { $in: ['completed', 'fulfilled'] } });
+    const totalDonations = await Donation.countDocuments({ status: { $in: ['completed', 'fulfilled', 'Success'] } });
 
     return {
       today: todayStats,

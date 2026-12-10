@@ -38,6 +38,28 @@ function isRecurringFrequency(frequencyCode) {
 }
 
 /**
+ * Resolve Hubtel standard payment channel ('mtn-gh', 'vodafone-gh', 'tigo-gh')
+ * from the USSD Operator field, falling back to phone-prefix detection.
+ */
+function resolveStandardChannel(operator, mobile) {
+  const op = typeof operator === 'string' ? operator.toLowerCase() : '';
+  const operatorMap = {
+    mtn: 'mtn-gh',
+    telecel: 'vodafone-gh',
+    vodafone: 'vodafone-gh',
+    airteltigo: 'tigo-gh',
+    tigo: 'tigo-gh',
+    airtel: 'tigo-gh'
+  };
+  if (operatorMap[op]) return operatorMap[op];
+
+  const recChannel = recurringInvoiceService.detectNetwork(mobile);
+  if (recChannel === 'vodafone_gh_rec') return 'vodafone-gh';
+  if (recChannel === 'at_gh') return 'tigo-gh';
+  return 'mtn-gh';
+}
+
+/**
  * Build a standardized USSD response with all required Hubtel fields
  */
 function buildResponse(sessionId, type, message, options = {}) {
@@ -200,6 +222,14 @@ async function processRequest(ussdRequest) {
   // Hubtel may omit Message or send a number; handlers call .trim() on it
   const Message = ussdRequest.Message == null ? '' : String(ussdRequest.Message);
 
+  if (!SessionId) {
+    return buildResponse('', ResponseType.RELEASE, 'Session error. Please try again.', {
+      label: 'Error',
+      clientState: 'error',
+      dataType: 'display'
+    });
+  }
+
   // Get current session
   const session = getSession(SessionId);
 
@@ -240,7 +270,7 @@ async function processRequest(ussdRequest) {
       return await handleFrequencySelection(SessionId, Message, session, Mobile);
 
     case 'confirmation':
-      return await handleConfirmation(SessionId, Message, session, Mobile);
+      return await handleConfirmation(SessionId, Message, session, Mobile, ussdRequest.Operator);
 
     case 'cancellation_confirmation':
       return await handleCancellationConfirmation(SessionId, Message, session);
@@ -259,7 +289,8 @@ async function processRequest(ussdRequest) {
  * Handle amount selection step
  */
 function handleAmountSelection(sessionId, input) {
-  const choice = parseInt(input);
+  const trimmed = input.trim();
+  const choice = /^\d+$/.test(trimmed) ? parseInt(trimmed, 10) : NaN;
   const amounts = config.donationAmounts;
 
   // Check if valid predefined amount
@@ -303,8 +334,10 @@ function handleAmountSelection(sessionId, input) {
  * Handle custom amount input
  */
 function handleCustomAmount(sessionId, input) {
+  const trimmed = input.trim();
+
   // Handle back option
-  if (input.trim() === '0') {
+  if (trimmed === '0') {
     updateSession(sessionId, { step: 'amount_selection' });
     return buildResponse(sessionId, ResponseType.RESPONSE, buildAmountMenu(), {
       label: 'Select Amount',
@@ -314,7 +347,7 @@ function handleCustomAmount(sessionId, input) {
     });
   }
 
-  const amount = parseFloat(input);
+  const amount = /^\d+(\.\d{1,2})?$/.test(trimmed) ? parseFloat(trimmed) : NaN;
 
   // Validate amount
   if (isNaN(amount) || amount <= 0) {
@@ -518,7 +551,7 @@ async function handleCancellationConfirmation(sessionId, input, session) {
 /**
  * Handle confirmation step
  */
-async function handleConfirmation(sessionId, input, session, mobile) {
+async function handleConfirmation(sessionId, input, session, mobile, operator) {
   const choice = input.trim();
 
   // Handle back option - go to frequency selection
@@ -556,7 +589,8 @@ async function handleConfirmation(sessionId, input, session, mobile) {
     // placeholder would be stored by Hubtel as the customer's name.
     let customerName;
     try {
-      const donor = await donationService.getDonor(mobile);
+      const formattedMobile = recurringInvoiceService.formatPhoneNumber(mobile);
+      const donor = await donationService.getDonor(formattedMobile);
       if (donor && donor.name && donor.name !== 'Donor') {
         customerName = donor.name;
       }
@@ -654,7 +688,21 @@ async function handleConfirmation(sessionId, input, session, mobile) {
       }
     }
 
-    // One-time donation - use AddToCart
+    // One-time donation - create pending Donation record so callbacks can match it, then use AddToCart
+    try {
+      await donationService.createDonation({
+        phoneNumber: recurringInvoiceService.formatPhoneNumber(mobile),
+        amount: session.amount,
+        channel: resolveStandardChannel(operator, mobile),
+        frequency: 'once',
+        sessionId,
+        description,
+        reference: clientReference
+      });
+    } catch (err) {
+      console.error('Error creating pending one-time donation:', err.message);
+    }
+
     updateSession(sessionId, {
       step: 'payment_pending',
       clientReference,

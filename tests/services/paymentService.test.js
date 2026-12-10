@@ -219,4 +219,44 @@ describe('handlePaymentCallback', () => {
       expect.any(Object)
     );
   });
+
+  test('skips updateDonationStatus on duplicate callback when already completed and counted', async () => {
+    const completedDonation = {
+      _id: 'abc',
+      reference: 'DON-1234567890',
+      status: 'completed',
+      donorRecorded: true
+    };
+    mockFindOne.mockResolvedValue(completedDonation);
+    const donationService = require('../../src/services/donationService');
+
+    const result = await paymentService.handlePaymentCallback(basePayload);
+
+    expect(donationService.updateDonationStatus).not.toHaveBeenCalled();
+    expect(result).toBe(completedDonation);
+    expect(axios.post).toHaveBeenCalled();
+  });
+
+  test('normalizes local 0-prefixed phone number and sorts newest first on fallback', async () => {
+    const mockSort = jest.fn().mockResolvedValue(mockDonation);
+    mockFindOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockReturnValueOnce({ sort: mockSort });
+
+    await paymentService.handlePaymentCallback({
+      ...basePayload,
+      OrderInfo: {
+        CustomerMobileNumber: '0244000000',
+        Payment: { IsSuccessful: true, AmountPaid: 5 }
+      }
+    });
+
+    expect(mockFindOne).toHaveBeenLastCalledWith({
+      phoneNumber: '233244000000',
+      frequency: 'once',
+      status: 'pending'
+    });
+    expect(mockSort).toHaveBeenCalledWith({ createdAt: -1 });
+  });
 });

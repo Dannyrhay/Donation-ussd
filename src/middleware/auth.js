@@ -72,6 +72,13 @@ const callbackAuth = (req, res, next) => {
   const expectedSecret = process.env.CALLBACK_SECRET;
 
   if (!expectedSecret) {
+    if (process.env.NODE_ENV === 'production') {
+      console.error('[AUTH] CALLBACK_SECRET not set in production — callback endpoints disabled');
+      return res.status(503).json({
+        success: false,
+        message: 'Callback authentication not configured'
+      });
+    }
     warnOnce('callback', 'WARNING: CALLBACK_SECRET not set. Callback endpoints are currently insecure.');
     return next();
   }
@@ -102,6 +109,13 @@ const ussdAuth = (req, res, next) => {
   const expectedSecret = process.env.USSD_SECRET;
 
   if (!expectedSecret) {
+    if (process.env.NODE_ENV === 'production') {
+      console.error('[AUTH] USSD_SECRET not set in production — USSD endpoint disabled');
+      return res.status(503).json({
+        success: false,
+        message: 'USSD authentication not configured'
+      });
+    }
     warnOnce('ussd', 'WARNING: USSD_SECRET not set. /api/ussd accepts requests from anyone.');
     return next();
   }

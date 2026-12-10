@@ -57,29 +57,35 @@ async function initiatePayment(paymentData) {
     description,
     sessionId,
     frequency,
-    customerName
+    customerName,
+    existingReference,
+    skipRecordCreation = false
   } = paymentData;
 
   const formattedPhone = formatPhoneNumber(phoneNumber);
 
-  // Create donation record in database
-  const donationResult = await donationService.createDonation({
-    phoneNumber: formattedPhone,
-    amount,
-    channel,
-    frequency,
-    sessionId,
-    description
-  });
+  let donationResult = { success: true, reference: existingReference, donation: null };
 
-  if (!donationResult.success) {
-    console.error('Failed to create donation record:', donationResult.error);
+  if (!skipRecordCreation) {
+    // Create donation record in database
+    donationResult = await donationService.createDonation({
+      phoneNumber: formattedPhone,
+      amount,
+      channel,
+      frequency,
+      sessionId,
+      description
+    });
+
+    if (!donationResult.success) {
+      console.error('Failed to create donation record:', donationResult.error);
+    }
   }
 
-  const reference = donationResult.reference || `DON-${Date.now()}`;
+  const reference = existingReference || donationResult.reference || `DON-${Date.now()}`;
 
-  // If recurring, create subscription
-  if (frequency !== 'once' && donationResult.success) {
+  // If recurring, create subscription (unless caller already manages one)
+  if (!skipRecordCreation && frequency !== 'once' && donationResult.success) {
     const subscriptionResult = await donationService.createSubscription({
       phoneNumber: formattedPhone,
       amount,
@@ -277,11 +283,14 @@ async function handlePaymentCallback(callbackData) {
   }
   if (!donation && customerPhone) {
     // Match the most recent pending one-time donation for this phone number
-    donation = await Donation.findOne({
-      phoneNumber: customerPhone,
+    const query = Donation.findOne({
+      phoneNumber: formatPhoneNumber(customerPhone),
       frequency: 'once',
       status: 'pending'
     });
+    donation = typeof query?.sort === 'function'
+      ? await query.sort({ createdAt: -1 })
+      : await query;
   }
 
   if (!donation) {
@@ -291,6 +300,13 @@ async function handlePaymentCallback(callbackData) {
     // Still send fulfilment to Hubtel even if we can't record it locally
     await sendFulfilmentToHubtel(fulfilmentPayload);
     return null;
+  }
+
+  // Idempotency guard: if this donation was already completed and counted, acknowledge without re-recording
+  if (['completed', 'fulfilled', 'Success'].includes(donation.status) && donation.donorRecorded) {
+    console.log(`Duplicate payment callback for ${donation.reference} — already recorded, acknowledging`);
+    await sendFulfilmentToHubtel(fulfilmentPayload);
+    return donation;
   }
 
   // Store Hubtel identifiers on the donation for future reference

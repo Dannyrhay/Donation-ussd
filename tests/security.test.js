@@ -85,6 +85,16 @@ describe('Security Middleware Tests', () => {
       process.env.CALLBACK_SECRET = 's3cret';
       expect((await request(app).post('/callback-test?secret=s3cret').send({})).status).toBe(200);
     });
+
+    test('fails closed (503) in production when CALLBACK_SECRET is unset', async () => {
+      const prevEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        expect((await request(app).post('/callback-test').send({})).status).toBe(503);
+      } finally {
+        process.env.NODE_ENV = prevEnv;
+      }
+    });
   });
 
   describe('ussdAuth', () => {
@@ -107,6 +117,16 @@ describe('Security Middleware Tests', () => {
       process.env.USSD_SECRET = 'u55d';
       expect((await request(app).post('/ussd?secret=u55d').send({})).status).toBe(200);
       expect((await request(app).get('/ussd')).status).toBe(200);
+    });
+
+    test('fails closed (503) in production when USSD_SECRET is unset', async () => {
+      const prevEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        expect((await request(app).post('/ussd').send({ Mobile: '233244000000' })).status).toBe(503);
+      } finally {
+        process.env.NODE_ENV = prevEnv;
+      }
     });
   });
 

@@ -22,4 +22,4 @@ dist/
 build/
 
 # Graft cache (regenerable)
-graft/
+/graft/

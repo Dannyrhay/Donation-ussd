@@ -362,13 +362,14 @@ async function cancelRecurringInvoice(recurringInvoiceId) {
 
   try {
     const response = await axios.delete(
-      `${config.hubtelRecurring.baseUrl}/${config.hubtelRecurring.posSalesId}/cancel-invoice/${recurringInvoiceId}`,
+      `${config.hubtelRecurring.baseUrl}/${config.hubtelRecurring.posSalesId}/cancel-invoice/${encodeURIComponent(recurringInvoiceId)}`,
       {
         headers: {
           'Authorization': getAuthHeader(),
           'Content-Type': 'application/json',
           'Accept': 'application/json'
-        }
+        },
+        timeout: 10000
       }
     );
 

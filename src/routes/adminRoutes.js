@@ -1,10 +1,13 @@
 const express = require('express');
 const router = express.Router();
+const { isValidObjectId } = require('mongoose');
 const schedulerService = require('../services/schedulerService');
 const subscriptionProcessor = require('../services/subscriptionProcessor');
 const { Subscription, Donation, Donor } = require('../models');
 const { adminAuth } = require('../middleware/auth');
 const { parsePagination, escapeRegex } = require('../utils/pagination');
+
+const ALLOWED_DONOR_SORT_FIELDS = ['totalDonated', 'donationCount', 'createdAt', 'lastDonationAt'];
 
 /**
  * Admin Routes
@@ -58,7 +61,7 @@ router.post('/scheduler/trigger', async (req, res) => {
     console.error('[ADMIN] Scheduler trigger error:', error);
     res.status(500).json({
       success: false,
-      error: error.message
+      error: 'Internal server error'
     });
   }
 });
@@ -73,8 +76,8 @@ router.get('/subscriptions', async (req, res) => {
     const { limit, skip } = parsePagination(req.query);
 
     const query = {};
-    if (status) query.status = status;
-    if (phone) query.phoneNumber = { $regex: escapeRegex(phone) };
+    if (typeof status === 'string' && status) query.status = status;
+    if (typeof phone === 'string' && phone) query.phoneNumber = { $regex: escapeRegex(phone) };
 
     const subscriptions = await Subscription.find(query)
       .sort({ createdAt: -1 })
@@ -94,7 +97,7 @@ router.get('/subscriptions', async (req, res) => {
     console.error('[ADMIN] List subscriptions error:', error);
     res.status(500).json({
       success: false,
-      error: error.message
+      error: 'Internal server error'
     });
   }
 });
@@ -115,7 +118,7 @@ router.get('/subscriptions/stats', async (req, res) => {
     console.error('[ADMIN] Stats error:', error);
     res.status(500).json({
       success: false,
-      error: error.message
+      error: 'Internal server error'
     });
   }
 });
@@ -137,7 +140,7 @@ router.get('/subscriptions/due', async (req, res) => {
     console.error('[ADMIN] Due subscriptions error:', error);
     res.status(500).json({
       success: false,
-      error: error.message
+      error: 'Internal server error'
     });
   }
 });
@@ -180,7 +183,7 @@ router.get('/subscriptions/:id', async (req, res) => {
     console.error('[ADMIN] Get subscription error:', error);
     res.status(500).json({
       success: false,
-      error: error.message
+      error: 'Internal server error'
     });
   }
 });
@@ -220,7 +223,7 @@ router.post('/subscriptions/:id/trigger', async (req, res) => {
     console.error('[ADMIN] Trigger payment error:', error);
     res.status(500).json({
       success: false,
-      error: error.message
+      error: 'Internal server error'
     });
   }
 });
@@ -262,7 +265,7 @@ router.post('/subscriptions/:id/pause', async (req, res) => {
     console.error('[ADMIN] Pause subscription error:', error);
     res.status(500).json({
       success: false,
-      error: error.message
+      error: 'Internal server error'
     });
   }
 });
@@ -300,7 +303,7 @@ router.post('/subscriptions/:id/resume', async (req, res) => {
     console.error('[ADMIN] Resume subscription error:', error);
     res.status(500).json({
       success: false,
-      error: error.message
+      error: 'Internal server error'
     });
   }
 });
@@ -343,7 +346,7 @@ router.post('/subscriptions/:id/cancel', async (req, res) => {
     console.error('[ADMIN] Cancel subscription error:', error);
     res.status(500).json({
       success: false,
-      error: error.message
+      error: 'Internal server error'
     });
   }
 });
@@ -358,9 +361,17 @@ router.get('/donations', async (req, res) => {
     const { limit, skip } = parsePagination(req.query);
 
     const query = {};
-    if (status) query.status = status;
-    if (phone) query.phoneNumber = { $regex: escapeRegex(phone) };
-    if (subscriptionId) query.subscription = subscriptionId;
+    if (typeof status === 'string' && status) query.status = status;
+    if (typeof phone === 'string' && phone) query.phoneNumber = { $regex: escapeRegex(phone) };
+    if (subscriptionId !== undefined) {
+      if (typeof subscriptionId !== 'string' || !isValidObjectId(subscriptionId)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid subscription ID'
+        });
+      }
+      query.subscription = subscriptionId;
+    }
 
     const donations = await Donation.find(query)
       .sort({ createdAt: -1 })
@@ -381,7 +392,7 @@ router.get('/donations', async (req, res) => {
     console.error('[ADMIN] List donations error:', error);
     res.status(500).json({
       success: false,
-      error: error.message
+      error: 'Internal server error'
     });
   }
 });
@@ -395,8 +406,8 @@ router.get('/donors', async (req, res) => {
     const { sortBy = 'totalDonated' } = req.query;
     const { limit, skip } = parsePagination(req.query);
 
-    const sortOptions = {};
-    sortOptions[sortBy] = -1;
+    const sortField = ALLOWED_DONOR_SORT_FIELDS.includes(sortBy) ? sortBy : 'totalDonated';
+    const sortOptions = { [sortField]: -1 };
 
     const donors = await Donor.find()
       .sort(sortOptions)
@@ -415,7 +426,7 @@ router.get('/donors', async (req, res) => {
     console.error('[ADMIN] List donors error:', error);
     res.status(500).json({
       success: false,
-      error: error.message
+      error: 'Internal server error'
     });
   }
 });

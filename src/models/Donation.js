@@ -127,6 +127,12 @@ const donationSchema = new mongoose.Schema({
     type: Date
   },
 
+  // Guards against double-counting donor totals on duplicate payment callbacks
+  donorRecorded: {
+    type: Boolean,
+    default: false
+  },
+
   // Source of donation
   source: {
     type: String,
@@ -142,21 +148,41 @@ const donationSchema = new mongoose.Schema({
  * Mark donation as completed
  */
 donationSchema.methods.markCompleted = async function(callbackData) {
-  this.status = 'completed';
-  this.completedAt = new Date();
+  // Preserve 'fulfilled' if the fulfilment callback arrived before the payment callback
+  if (this.status !== 'fulfilled') {
+    this.status = 'completed';
+  }
+  if (!this.completedAt) {
+    this.completedAt = new Date();
+  }
   this.callbackData = callbackData;
 
   if (callbackData?.Data?.TransactionId) {
     this.hubtelTransactionId = callbackData.Data.TransactionId;
   }
 
+  // Atomically claim donor recording so duplicate/concurrent callbacks never double-count
+  let shouldRecordDonor = false;
+  if (!this.donorRecorded) {
+    const claimed = await this.constructor.findOneAndUpdate(
+      { _id: this._id, donorRecorded: { $ne: true } },
+      { $set: { donorRecorded: true } },
+      { new: true }
+    );
+    if (claimed) {
+      shouldRecordDonor = true;
+    }
+    this.donorRecorded = true;
+  }
+
   await this.save();
 
-  // Update donor statistics
-  const Donor = mongoose.model('Donor');
-  const donor = await Donor.findById(this.donor);
-  if (donor) {
-    await donor.recordDonation(this.amount);
+  if (shouldRecordDonor) {
+    const Donor = mongoose.model('Donor');
+    const donor = await Donor.findById(this.donor);
+    if (donor) {
+      await donor.recordDonation(this.amount);
+    }
   }
 
   return this;
@@ -194,10 +220,11 @@ donationSchema.statics.getTotalForPeriod = async function(startDate, endDate) {
   const result = await this.aggregate([
     {
       $match: {
-        status: { $in: ['completed', 'fulfilled'] },
+        status: { $in: ['completed', 'fulfilled', 'Success'] },
         $or: [
           { completedAt: { $gte: startDate, $lte: endDate } },
-          { fulfilledAt: { $gte: startDate, $lte: endDate } }
+          { fulfilledAt: { $gte: startDate, $lte: endDate } },
+          { completedAt: { $exists: false }, createdAt: { $gte: startDate, $lte: endDate } }
         ]
       }
     },

@@ -107,6 +107,12 @@ const subscriptionSchema = new mongoose.Schema({
     type: Date
   },
 
+  // Optional cap on total payments
+  maxPayments: {
+    type: Number,
+    min: 1
+  },
+
   // Why was it cancelled/paused?
   statusReason: {
     type: String
@@ -178,7 +184,8 @@ subscriptionSchema.methods.recordPayment = async function(amount) {
   }
 
   // Check if we've passed end date
-  if (this.endDate && new Date() >= this.endDate) {
+  const effectiveEndDate = this.invoiceEndDate || this.endDate;
+  if (effectiveEndDate && new Date() >= effectiveEndDate) {
     this.status = 'expired';
     this.statusReason = 'Subscription end date reached';
   }
@@ -230,8 +237,8 @@ subscriptionSchema.methods.resume = async function() {
   this.status = 'active';
   this.statusReason = null;
   this.paymentsFailed = 0;
-  // Set next payment to today or tomorrow if overdue
-  if (this.nextPaymentDate < new Date()) {
+  // Set next payment to tomorrow if missing or overdue
+  if (!this.nextPaymentDate || this.nextPaymentDate < new Date()) {
     this.nextPaymentDate = new Date();
     this.nextPaymentDate.setDate(this.nextPaymentDate.getDate() + 1);
   }

@@ -134,7 +134,8 @@ async function processSubscriptionPayment(subscription) {
     }
 
     // Check if end date passed
-    if (currentSubscription.endDate && new Date() > currentSubscription.endDate) {
+    const effectiveEndDate = currentSubscription.invoiceEndDate || currentSubscription.endDate;
+    if (effectiveEndDate && new Date() > effectiveEndDate) {
       logEvent('info', 'SUBSCRIPTION_EXPIRED', subscriptionId);
       await currentSubscription.cancel('Subscription end date reached');
       return { success: false, reason: 'expired' };
@@ -165,14 +166,17 @@ async function processSubscriptionPayment(subscription) {
       reference
     });
 
-    // Initiate payment via Hubtel
+    // Initiate payment via Hubtel (reuse the Donation & Subscription we already created/own)
     const paymentResult = await paymentService.initiatePayment({
       phoneNumber: currentSubscription.phoneNumber,
       amount: currentSubscription.amount,
       channel: currentSubscription.channel,
       description: `Recurring ${currentSubscription.frequency} donation to ${config.orgName}`,
       sessionId: `sub-${subscriptionId}`,
-      frequency: currentSubscription.frequency
+      frequency: currentSubscription.frequency,
+      customerName: donor && donor.name && donor.name !== 'Donor' ? donor.name : undefined,
+      existingReference: reference,
+      skipRecordCreation: true
     });
 
     if (paymentResult.success) {

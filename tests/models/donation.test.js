@@ -24,4 +24,11 @@ describe('Donation model schema', () => {
     expect(fulfilledAtPath).toBeDefined();
     expect(fulfilledAtPath.instance).toBe('Date');
   });
+
+  test('donorRecorded field exists as a Boolean defaulting to false', () => {
+    const donorRecordedPath = Donation.schema.path('donorRecorded');
+    expect(donorRecordedPath).toBeDefined();
+    expect(donorRecordedPath.instance).toBe('Boolean');
+    expect(donorRecordedPath.defaultValue).toBe(false);
+  });
 });
