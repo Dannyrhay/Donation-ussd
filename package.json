@@ -43,7 +43,9 @@
     "supertest": "^7.2.2"
   },
   "overrides": {
-    "minimatch": "^10.2.1"
+    "minimatch": "^10.2.1",
+    "cross-spawn": "^7.1.2",
+    "effect": "^3.22.6"
   },
   "engines": {
     "node": ">=20.19"
